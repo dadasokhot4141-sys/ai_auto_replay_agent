@@ -1,0 +1,24 @@
+services:
+  app:
+    build: .
+    env_file: .env
+    environment:
+      - OLLAMA_URL=http://ollama:11434
+      - LLM_PROVIDER=ollama
+    ports: ["8000:8000"]
+    volumes: ["./data:/app/data"]
+    depends_on: [ollama]
+    restart: unless-stopped
+  ollama:
+    image: ollama/ollama:latest
+    volumes: ["ollama:/root/.ollama"]
+    restart: unless-stopped
+  # One-off: pulls the models the first time. `docker compose run --rm ollama-pull`
+  ollama-pull:
+    image: ollama/ollama:latest
+    profiles: ["setup"]
+    environment: [OLLAMA_HOST=ollama:11434]
+    entrypoint: ["sh", "-c", "ollama pull llama3.1:8b && ollama pull nomic-embed-text"]
+    depends_on: [ollama]
+volumes:
+  ollama:

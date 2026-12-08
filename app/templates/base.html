@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ profile.customer_agent_name or "Kabir" }} · Reply agent{% endblock %}</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+{% if request.session.get('uid') %}
+<aside class="side">
+  <div class="brand">{{ profile.customer_agent_name }} <small>AI reply agent for {{ profile.name or "your business" }}</small></div>
+  <nav>
+    <a href="/">🏠 Today</a>
+    <a href="/review">✅ Approve replies {% if pending_count %}<b class="pill">{{ pending_count }}</b>{% endif %}</a>
+    <a href="/inbox">📥 Conversations</a>
+    <a href="/inbox?badge=hot">🔥 Hot leads {% if hot_count %}<b class="pill">{{ hot_count }}</b>{% endif %}</a>
+    <a href="/chat">💬 Ask {{ profile.customer_agent_name }}</a>
+    <a href="/reports">📊 Analytics</a>
+    <div class="navhead">Setup</div>
+    <a href="/onboarding">🚀 Onboarding</a>
+    <a href="/profile">🏪 Business, products &amp; FAQs</a>
+    <a href="/settings">🔑 Channels &amp; tokens</a>
+    <a href="/queue">📨 Message queue</a>
+    <a href="/simulator">🧪 Try a message</a>
+    <a href="/logout">↩ Log out</a>
+  </nav>
+  <div class="aistat {{ 'on' if ai.on else 'off' }}" title="{{ ai.detail }}">{{ "🧠 AI on" if ai.on else "🧠 AI off" }}<small>{{ ai.detail }}</small></div>
+  <div class="aistat mode">Approval: {{ modes[approval_mode] }}</div>
+  {% if mock %}<div class="mock">Test mode: nothing is sent to Meta (MOCK_SEND=true)</div>{% endif %}
+</aside>
+{% endif %}
+<main class="{{ 'withside' if request.session.get('uid') else 'narrow' }}">
+  {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

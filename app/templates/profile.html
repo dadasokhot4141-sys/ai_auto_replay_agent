@@ -1,0 +1,54 @@
+{% extends "base.html" %}{% block content %}
+<h1>Business, products &amp; FAQs <small>{{ profile.customer_agent_name }} only uses what you put here</small></h1>
+{% if errors %}<div class="warn">Still needed: {{ errors.values()|join("; ") }}</div>{% endif %}
+<div class="grid2">
+<form method="post" action="/profile/learn" class="card inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Learn from your website (FAQs, products, prices, tone)<input name="url" placeholder="https://yourbusiness.com" value="{{ profile.website }}"></label><button>Read website</button></form>
+<form method="post" action="/profile/sample" class="card"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <p class="muted">No details handy? Load a sample bakery to try things out.</p><button class="ghost">Load sample data</button></form>
+</div>
+<form method="post" action="/profile" class="card"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="grid2">
+    <label>Business name<input name="name" value="{{ profile.name }}"></label>
+    <label>Instagram handle<input name="instagram_handle" value="{{ profile.instagram_handle }}"></label>
+    <label>Website<input name="website" value="{{ profile.website }}"></label>
+    <label>Brand tone<input name="tone" value="{{ profile.tone }}" placeholder="warm, friendly, concise"></label>
+    <label>Timezone<input name="timezone" value="{{ profile.timezone }}"></label>
+    <label>Reply agent's name<input name="customer_agent_name" value="{{ profile.customer_agent_name }}"></label>
+    <label>Order or payment link (shared when a customer wants to buy)<input name="order_link" value="{{ profile.order_link }}" placeholder="https://yourshop.com/order"></label>
+  </div>
+  <label>Description<textarea name="description" rows="2">{{ profile.description }}</textarea></label>
+  <label>Audience<textarea name="audience" rows="2">{{ profile.audience }}</textarea></label>
+  <label>Message for outside business hours (leave blank to send none)<textarea name="outside_hours_message" rows="2">{{ profile.outside_hours_message }}</textarea></label>
+  <div class="grid3">
+    <label>Hours (JSON)<textarea name="hours" rows="9" class="mono">{{ hours_text }}</textarea></label>
+    <label>Products and prices (JSON)<textarea name="products" rows="9" class="mono">{{ products_text }}</textarea></label>
+    <label>Sensitive topics (JSON)<textarea name="sensitive_topics" rows="9" class="mono">{{ topics_text }}</textarea></label>
+  </div>
+  <label class="check"><input type="checkbox" name="llm_enabled" {{ 'checked' if profile.llm_enabled }}> Use AI to polish replies (falls back to FAQ text if AI is off)</label>
+  <fieldset class="modes"><legend>Approval policy <small class="muted">complaints, refunds and unknown questions always come to you</small></legend>
+  {% for k, label in modes.items() %}<label class="check"><input type="radio" name="approval_mode" value="{{ k }}" {{ 'checked' if approval_mode==k }}> {{ label }}</label>{% endfor %}</fieldset>
+  <div class="grid2">
+    <label>WhatsApp template for after the 24-hour window (approved in Meta)<input name="whatsapp_template" value="{{ profile.whatsapp_template }}" placeholder="e.g. follow_up_reminder"></label>
+    <label>Template language code<input name="whatsapp_template_lang" value="{{ profile.whatsapp_template_lang or 'en' }}"></label>
+  </div>
+  <label class="check"><input type="checkbox" name="auto_follow_up_enabled" {{ 'checked' if profile.auto_follow_up_enabled }}> Auto-send follow-ups to quiet leads (day 1, 3 and 7 after your last reply)</label>
+  <button>Save profile</button>
+</form>
+{% if profile.brand_notes %}<details class="card"><summary>What {{ profile.customer_agent_name }} learned from your website</summary><p class="muted">{{ profile.brand_notes[:1500] }}</p></details>{% endif %}
+<h2 id="faqs">FAQs <small>replies only use these facts</small></h2>
+{% for f in profile.faqs %}
+<form method="post" class="card faq"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <input name="question" value="{{ f.question }}"><textarea name="answer" rows="2">{{ f.answer }}</textarea>
+  <div class="inline"><input name="tags" value="{{ f.tags }}" placeholder="tags, comma separated">
+  <label class="check"><input type="checkbox" name="active" {{ 'checked' if f.active }}> active</label>
+  <button formaction="/faqs/{{ f.id }}/edit" class="ghost">Save</button><button formaction="/faqs/{{ f.id }}/delete" class="danger">Delete</button></div>
+</form>
+{% endfor %}
+<form method="post" action="/faqs" class="card"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <h3>Add FAQ</h3>
+  <label>Question<input name="question" value="{{ request.query_params.get('q','') }}" required></label>
+  <label>Answer<textarea name="answer" required></textarea></label>
+  <label>Tags (include sensitive topic names this answer covers, e.g. refund)<input name="tags"></label>
+  <button>Add FAQ</button></form>
+{% endblock %}

@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block content %}
+<h1>Ask {{ profile.customer_agent_name }}</h1>
+<p class="muted">Try: "today's sales", "hot leads", "who needs me?", "run follow-ups". Alerts (hot leads, handoffs, complaints) show up here too.</p>
+<div class="card convo tall">
+  {% for m in msgs %}<div class="bubble {{ m.role }}"><b>{{ {"owner":"You","customer":profile.customer_agent_name,"marketing":profile.customer_agent_name,"system":"Alert"}[m.role] }}</b> {{ m.text }}<small>{{ local(m.created_at) }}</small></div>
+  {% else %}<p class="muted">Say hi.</p>{% endfor %}
+</div>
+<form method="post" action="/chat" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <input name="text" placeholder="Type a request" required autofocus><button>Send</button></form>
+{% endblock %}

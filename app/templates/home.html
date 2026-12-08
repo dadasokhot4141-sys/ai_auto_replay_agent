@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% block content %}
+<h1>Today</h1>
+{% if not profile.onboarding_json and not profile.faqs %}<div class="warn">New here? <a href="/onboarding">Start onboarding</a>: paste your website and {{ profile.customer_agent_name }} learns your products, prices and FAQs.</div>{% endif %}
+{% if errors %}<div class="warn">Finish setup so {{ profile.customer_agent_name }} can reply: {{ errors.values()|join("; ") }}. <a href="/profile">Open setup</a></div>{% endif %}
+<div class="card hero">
+  <div class="avatar cu">{{ profile.customer_agent_name[:1] }}</div>
+  <div style="flex:1"><h2>{{ profile.customer_agent_name }} <small>replies on WhatsApp, Instagram and Messenger</small></h2>
+  <p class="muted">Answers in your brand voice from your FAQs and product list, follows up with interested customers, and nudges them to order. Approval: <b>{{ modes[approval_mode] }}</b>. {{ ai.detail }}.</p>
+  <p><b>{{ s.pending_drafts }}</b> replies to approve · <b>{{ s.hot_leads }}</b> hot leads · <b>{{ s.needs_human }}</b> need you · <b>{{ s.messages_today }}</b> messages today</p>
+  <a class="btn" href="/review">Approve replies</a> <a class="btn ghost" href="/inbox?badge=hot">Hot leads</a></div>
+</div>
+<div class="card"><h3>Sales pipeline <small class="muted">last 30 days</small></h3>
+  <div class="funnel">{% for k, v in s.stages.items() %}<div><b>{{ v }}</b>{{ k }}</div>{% endfor %}</div>
+  <p class="muted">Won: {{ s.won }} · Order value: {{ "%.0f"|format(s.revenue) }} · Conversion: {{ s.conversion if s.conversion is not none else "–" }}% · Avg first reply: {{ s.avg_first_reply_min if s.avg_first_reply_min is not none else "–" }} min</p>
+</div>
+<div class="grid2">
+  <div class="card">
+    <h3>🔥 Ready to buy</h3>
+    {% for l in hot %}<div class="row"><a href="/leads/{{ l.id }}"><b>{{ l.name or l.sender_external_id }}</b></a> {{ l.platform|icon }} {% if l.interest %}<span class="tag">{{ l.interest }}</span>{% endif %}{% if l.buying_signal %}<span class="badge hot">wants to buy</span>{% endif %}</div>
+    {% else %}<p class="muted">No hot leads yet. You'll get an alert the moment someone wants to buy.</p>{% endfor %}
+  </div>
+  <div class="card">
+    <h3>Ask {{ profile.customer_agent_name }}</h3>
+    {% for m in chat %}<div class="bubble {{ m.role }}">{{ m.text }}</div>{% else %}<p class="muted">No messages yet.</p>{% endfor %}
+    <form method="post" action="/chat" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <input name="text" placeholder="e.g. hot leads, today's sales, run follow-ups" required><button>Send</button></form>
+  </div>
+</div>
+{% endblock %}

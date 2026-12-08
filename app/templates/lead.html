@@ -1,0 +1,34 @@
+{% extends "base.html" %}{% block content %}
+<a href="/inbox">← Inbox</a>
+<h1>{{ lead.name or lead.sender_external_id }} <small>{{ lead.platform|icon }}</small></h1>
+<p>{% if lead.needs_human %}<span class="badge red">needs human</span>{% endif %}{% if due %}<span class="badge amber">follow-up due</span>{% endif %}{% if lead.buying_signal %}<span class="badge hot">wants to buy</span>{% endif %}<span class="tag">{{ lead.stage }}</span> <span class="muted">source: {{ lead.source }} · follow-ups sent: {{ lead.follow_up_count }}{% if lead.interest %} · interested in <b>{{ lead.interest }}</b>{% endif %}{% if lead.order_value %} · order value {{ "%.0f"|format(lead.order_value) }}{% endif %}</span></p>
+<div class="card scorecard"><span class="temp big {{ lead.temperature }}">{{ lead.temperature|upper }} · {{ lead.score }}/100</span>
+  <span class="muted">Sales score: {% for r in lead.score_reasons_json %}<span class="tag">{{ r }}</span>{% else %}no signals yet{% endfor %}</span></div>
+<div class="grid2">
+<div>
+  <div class="card convo">
+    {% for m in lead.messages %}<div class="bubble {{ 'owner' if m.direction=='out' else 'cust' }}">{{ m.text }}<small>{{ local(m.created_at) }}{% if m.kind=='comment' %} · comment{% endif %}{% if m.intent %} · <span class="intent {{ m.intent }}">{{ intent_label.get(m.intent, m.intent) }}</span>{% endif %}</small></div>
+    {% else %}<p class="muted">No messages.</p>{% endfor %}
+  </div>
+  {% for d in lead.drafts|reverse %}{% if d.status in ["Pending","Approved","Failed"] %}{% set back = "/leads/" ~ lead.id %}{% include "_draft.html" %}{% endif %}{% endfor %}
+  {% set done = lead.drafts|selectattr("status","in",["Sent","Declined"])|list %}
+  {% if done %}<details class="card"><summary>Sent and declined ({{ done|length }})</summary>
+    {% for d in done|reverse %}{% set back = "/leads/" ~ lead.id %}{% include "_draft.html" %}{% endfor %}</details>{% endif %}
+</div>
+<div>
+  <div class="card"><h3>Draft</h3>
+    <form method="post" action="/leads/{{ lead.id }}/draft"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button name="task" value="customer_reply">Draft customer reply</button>
+      <button name="task" value="follow_up" class="ghost">Draft follow-up</button>
+      <button name="task" value="handoff" class="ghost">Hand off to me</button></form></div>
+  <div class="card"><h3>Update lead</h3>
+    <form method="post" action="/leads/{{ lead.id }}/update"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Stage<select name="stage">{% for s in stages %}<option {{ 'selected' if lead.stage==s }}>{{ s }}</option>{% endfor %}</select></label>
+      <label>Interested in<input name="interest" value="{{ lead.interest }}" placeholder="product"></label>
+      <label>Order value (when Won)<input name="order_value" value="{{ lead.order_value if lead.order_value is not none else '' }}" inputmode="decimal"></label>
+      <label>Follow-up date (cleared for Won/Lost)<input type="date" name="follow_up_date" value="{{ lead.follow_up_date or '' }}"></label>
+      <label class="check"><input type="checkbox" name="needs_human" {{ 'checked' if lead.needs_human }}> Needs human</label>
+      <button>Update</button></form></div>
+  <form method="post" action="/leads/{{ lead.id }}/delete" onsubmit="return confirm('Delete this lead and all its messages?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">Delete lead data</button></form>
+</div></div>
+{% endblock %}

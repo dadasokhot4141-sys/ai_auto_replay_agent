@@ -1,0 +1,41 @@
+{% extends "base.html" %}{% block content %}
+<h1>Analytics <small>last {{ s.days }} days</small></h1>
+<p class="tabs">{% for d in [1,7,30,90] %}<a href="?days={{ d }}" class="{{ 'on' if s.days==d }}">{{ d }}d</a>{% endfor %}</p>
+<div class="card stats">
+  <div><b>{{ s.messages_in }}</b><span>messages received</span></div>
+  <div><b>{{ s.sent }}</b><span>replies sent</span></div>
+  <div><b>{{ s.auto_sent }}</b><span>auto-sent</span></div>
+  <div><b>{{ s.manual_sent }}</b><span>approved by you</span></div>
+  <div><b>{{ s.avg_first_reply_min if s.avg_first_reply_min is not none else "–" }}</b><span>avg first reply (min)</span></div>
+  <div><b>{{ s.won }}</b><span>sales won</span></div>
+  <div><b>{{ "%.0f"|format(s.revenue) }}</b><span>order value won</span></div>
+  <div><b>{{ s.conversion if s.conversion is not none else "–" }}%</b><span>lead → won</span></div>
+  <div><b>{{ s.hot_leads }}</b><span>hot leads open</span></div>
+  <div><b>{{ s.ad_leads }}</b><span>leads from ads</span></div>
+</div>
+<div class="card stats">
+  <div><b>{{ s.followups_sent }}</b><span>follow-ups sent</span></div>
+  <div><b>{{ s.ai_written }}/{{ s.all_drafts }}</b><span>replies written by AI</span></div>
+  <div><b>{{ s.handoffs }}</b><span>handed to you</span></div>
+  <div><b>{{ s.queue.done }}</b><span>messages through the queue</span></div>
+  <div><b>{{ s.queue.dead }}</b><span>queue failures</span></div>
+  <div><b>{{ s.queue.avg_seconds if s.queue.avg_seconds is not none else "–" }}</b><span>avg processing (s)</span></div>
+</div>
+<div class="grid2">
+<div class="card"><h3>What customers asked <small class="muted">AI intent check</small></h3>
+  {% set mx = (s.intents.values()|max) if s.intents else 1 %}
+  {% for k, v in s.intents.items()|sort(attribute=1, reverse=True) %}<div class="row"><span class="intent {{ k }}" style="min-width:90px">{{ intent_label.get(k, k) }}</span><span class="bar" style="width:{{ (160 * v / mx)|int }}px"></span><b>{{ v }}</b></div>
+  {% else %}<p class="muted">No messages yet.</p>{% endfor %}</div>
+<div class="card"><h3>Open leads by sales score</h3>
+  {% for t, v in s.temperatures.items() %}<div class="row"><span class="temp {{ t }}" style="min-width:60px">{{ t }}</span><b>{{ v }}</b> <a href="/inbox?badge=t-{{ t }}">view</a></div>{% endfor %}
+  <h3>Leads by channel</h3>{% for c, v in s.by_channel.items() %}<div class="row">{{ c|icon }} <b>{{ v }}</b></div>{% else %}<p class="muted">None yet.</p>{% endfor %}</div>
+</div>
+<div class="card stats">{% for k, v in s.stages.items() %}<div><b>{{ v }}</b><span>{{ k }}</span></div>{% endfor %}</div>
+<div class="grid2">
+<div class="card"><h3>Top FAQ topics</h3>{% for q, n in s.top_faqs %}<div class="row">{{ q }} <b>{{ n }}</b></div>{% else %}<p class="muted">None yet.</p>{% endfor %}</div>
+<div class="card"><h3>Unanswered questions</h3>
+{% for d in s.unanswered %}<div class="row">“{{ d.brief[:90] }}”
+ <form method="post" action="/faqs/from-handoff/{{ d.id }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost small">Turn into FAQ</button></form></div>
+{% else %}<p class="muted">None. Your FAQs cover everything so far.</p>{% endfor %}</div>
+</div>
+{% endblock %}

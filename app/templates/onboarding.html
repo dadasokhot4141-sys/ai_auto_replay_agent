@@ -1,0 +1,40 @@
+{% extends "base.html" %}{% block content %}
+<h1>Onboarding <small>set up {{ profile.customer_agent_name }} in four steps</small></h1>
+<ol class="steps">
+<li class="card {{ 'done' if channels.values()|select|list }}"><h3>Connect WhatsApp and Instagram</h3>
+  <p>{% for k, v in channels.items() %}<span class="tag {{ 'ok' if v }}">{{ k }}: {{ "connected" if v else "not yet" }}</span> {% endfor %}</p>
+  <p class="muted">Paste your Meta tokens on <a href="/settings">Channels &amp; tokens</a>. You can do this last: test mode works without them.</p></li>
+
+<li class="card {{ 'done' if prop }}"><h3>Paste your website</h3>
+  <form method="post" action="/onboarding/learn" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Website link<input name="url" value="{{ prop.url or profile.website }}" placeholder="https://yourbusiness.com" required></label><button>Read my website</button></form>
+  <p class="muted">{{ profile.customer_agent_name }} reads your home page and up to 5 linked pages (FAQ, menu, shop, delivery, returns, about), and picks out products, prices, FAQs and your tone. {{ "The AI helps read it." if ai.on else "AI is off, so it uses page structure only (schema.org data, headings ending in ?, lines with prices)." }}</p></li>
+
+<li class="card {{ 'done' if prop.get('applied_at') }}" id="review"><h3>Review what it learned</h3>
+{% if prop %}
+  <p class="muted">From {{ prop.pages|length }} page(s), {{ prop.learned_at }} · read by {{ prop.source }}. Nothing is used until you tick it and save. Every price was checked against your site.</p>
+  <form method="post" action="/onboarding/apply"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="grid2">
+    {% for k in ["name","tone"] %}<label><input type="checkbox" name="use_{{ k }}" {{ 'checked' if prop[k] and not profile[k] }}> {{ k|title }}<input name="{{ k }}" value="{{ prop[k] }}"></label>{% endfor %}
+    </div>
+    {% for k in ["description","audience"] %}<label><input type="checkbox" name="use_{{ k }}" {{ 'checked' if prop[k] and not profile[k] }}> {{ k|title }}<textarea name="{{ k }}" rows="2">{{ prop[k] }}</textarea></label>{% endfor %}
+    <h4>Products and prices ({{ prop.products|length }})</h4>
+    <table class="plain"><tr><th></th><th>Product</th><th>Price</th><th>Found on</th></tr>
+    {% for p in prop.products %}<tr><td><input type="checkbox" name="product_{{ loop.index0 }}" checked></td><td>{{ p.name }}</td><td>{{ p.currency }} {{ "%g"|format(p.price) if p.price is not none else "on request" }}</td><td class="muted">{{ p.source }}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">No prices found. Add products on the Business page.</td></tr>{% endfor %}</table>
+    <h4>FAQs ({{ prop.faqs|length }})</h4>
+    {% for f in prop.faqs %}<div class="card"><label class="check"><input type="checkbox" name="faq_{{ loop.index0 }}" checked> <b>{{ f.question }}</b> {% if f.tags %}<span class="tag">{{ f.tags }}</span>{% endif %}</label>
+      <textarea name="faq_answer_{{ loop.index0 }}" rows="2">{{ f.answer }}</textarea><small class="muted">{{ f.source }}</small></div>
+    {% else %}<p class="muted">No FAQs found. Add a few on the Business page.</p>{% endfor %}
+    <button>Save ticked items</button>
+  </form>
+{% else %}<p class="muted">Read your website first.</p>{% endif %}</li>
+
+<li class="card {{ 'done' if approval_mode != 'review_all' }}" id="live"><h3>Go live</h3>
+  {% if errors %}<div class="warn">Still needed: {{ errors.values()|join("; ") }}. <a href="/profile">Fix on the Business page</a> or <form method="post" action="/profile/sample" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small ghost">load sample data</button></form></div>{% endif %}
+  <form method="post" action="/onboarding/go-live"><input type="hidden" name="csrf" value="{{ csrf }}">
+    {% for k, label in modes.items() %}<label class="check"><input type="radio" name="approval_mode" value="{{ k }}" {{ 'checked' if approval_mode==k }}> {{ label }}</label>{% endfor %}
+    <p class="muted">Complaints, refunds and anything not in your data always come to you. {{ "Test mode is on, so nothing reaches Meta yet." if mock else "" }}</p>
+    <button>Go live</button></form></li>
+</ol>
+{% endblock %}

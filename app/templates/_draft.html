@@ -1,0 +1,29 @@
+<div class="card draft {{ d.type }}">
+  <div class="row"><b>{{ d.type|replace("_"," ")|title }}</b> · {{ d.channel }} · by {{ d.generated_by }}
+    {% if d.intent and d.intent in intent_label %}<span class="intent {{ d.intent }}">{{ intent_label[d.intent] }}</span>{% endif %}
+    <span class="st {{ d.status }}">{{ d.status }}</span>
+    {% if d.auto_eligible %}<span class="tag">auto-send OK</span>{% endif %}
+    {% if back == "/review" %} · <a href="/leads/{{ d.lead.id }}">{{ d.lead.name or d.lead.sender_external_id }}</a>{% endif %}</div>
+  {% if d.brief and d.brief != "outside-hours" %}<p class="muted">Customer: “{{ d.brief }}”</p>{% endif %}
+  {% if d.sources_json %}<p class="src">Sources: {% for s in d.sources_json %}<span class="tag">{{ s.question }}</span>{% endfor %}</p>{% endif %}
+  {% if d.error %}<p class="err">{{ d.error }}</p>{% endif %}
+  {% if d.trace_json %}<details class="trace"><summary>Workflow path: {% for t in d.trace_json %}<span class="node">{{ t.node }}</span>{% endfor %}</summary>
+    <ol>{% for t in d.trace_json %}<li><span class="node">{{ t.node }}</span> <b>{{ t.step }}</b> <span class="muted">{{ t.detail }}</span></li>{% endfor %}</ol></details>{% endif %}
+  {% if d.status in ["Pending","Approved","Failed"] %}
+  <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+    <textarea name="text" rows="4">{{ d.text }}</textarea>
+    {% if d.channel == "whatsapp" and d.type != "handoff" %}<input name="template" placeholder="Template name (optional; after 24h your default '{{ profile.whatsapp_template or 'none set' }}' is used)">{% endif %}
+    <div class="actions">
+      <button formaction="/drafts/{{ d.id }}/edit" class="ghost">Save edit</button>
+      {% if d.type == "handoff" %}
+        <button formaction="/drafts/{{ d.id }}/approve">Approve (I'll investigate)</button>
+      {% else %}
+        <button formaction="/drafts/{{ d.id }}/approve-send">Approve &amp; send</button>
+        <button formaction="/drafts/{{ d.id }}/approve" class="ghost">Approve only</button>
+        <button formaction="/drafts/{{ d.id }}/mark-sent" class="ghost">I sent it myself</button>
+      {% endif %}
+      <button formaction="/drafts/{{ d.id }}/decline" class="danger">Decline</button>
+    </div>
+  </form>
+  {% else %}<p class="text">{{ d.text }}</p>{% endif %}
+</div>

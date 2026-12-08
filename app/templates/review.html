@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block content %}
+<h1>Approve replies</h1>
+<p class="muted">Nothing reaches a customer until you approve it{{ "" if approval_mode == "review_all" else " (approval policy: " ~ modes[approval_mode] ~ ")" }}. Edit any draft before sending.</p>
+<p class="tabs">{% for s in ["Pending","Approved","Sent","Failed","Declined"] %}<a href="?status={{ s }}" class="{{ 'on' if status==s }}">{{ s }}</a>{% endfor %}</p>
+{% set back = "/review" %}
+{% if status == "Pending" and drafts|selectattr("auto_eligible")|rejectattr("type","equalto","handoff")|list %}
+<form method="post" action="/review/send-safe"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Approve &amp; send all safe replies</button> <span class="muted">Only FAQ-grounded replies with no sensitive topic.</span></form>{% endif %}
+{% for d in drafts %}{% include "_draft.html" %}{% else %}<p class="muted">Nothing here. 🎉</p>{% endfor %}
+{% endblock %}

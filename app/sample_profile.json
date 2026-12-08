@@ -1,0 +1,107 @@
+{
+ "name": "Sunrise Bakery",
+ "description": "Neighbourhood bakery with custom cakes and same-day pickup.",
+ "tone": "warm, friendly, concise",
+ "timezone": "Asia/Kolkata",
+ "hours": {
+  "mon": [
+   "08:00",
+   "20:00"
+  ],
+  "tue": [
+   "08:00",
+   "20:00"
+  ],
+  "wed": [
+   "08:00",
+   "20:00"
+  ],
+  "thu": [
+   "08:00",
+   "20:00"
+  ],
+  "fri": [
+   "08:00",
+   "21:00"
+  ],
+  "sat": [
+   "08:00",
+   "21:00"
+  ],
+  "sun": null
+ },
+ "products": [
+  {
+   "name": "Chocolate cake 1kg",
+   "price": 900,
+   "currency": "INR"
+  },
+  {
+   "name": "Red velvet cake 1kg",
+   "price": 1100,
+   "currency": "INR"
+  },
+  {
+   "name": "Butter croissant",
+   "price": 80,
+   "currency": "INR"
+  },
+  {
+   "name": "Custom cake",
+   "price": null,
+   "notes": "quote on request, 48 hours' notice"
+  }
+ ],
+ "faqs": [
+  {
+   "question": "What are your opening hours?",
+   "answer": "We're open 8am to 8pm Monday to Thursday, 8am to 9pm Friday and Saturday, and closed Sunday.",
+   "tags": "hours,timing"
+  },
+  {
+   "question": "Do you deliver?",
+   "answer": "We deliver within 5 km for a flat ₹50 fee. Orders over ₹1000 get free delivery.",
+   "tags": "delivery,shipping"
+  },
+  {
+   "question": "How much is a chocolate cake?",
+   "answer": "A 1 kg chocolate cake is ₹900.",
+   "tags": "price,cake"
+  },
+  {
+   "question": "How do I order a custom cake?",
+   "answer": "Send us the size, flavour and date, and we'll share a quote. We need 48 hours' notice.",
+   "tags": "custom,order,cake"
+  }
+ ],
+ "sensitive_topics": [
+  {
+   "topic": "refund",
+   "keywords": [
+    "refund",
+    "money back",
+    "chargeback"
+   ]
+  },
+  {
+   "topic": "complaint",
+   "keywords": [
+    "complaint",
+    "broken",
+    "rotten",
+    "sick",
+    "bad service"
+   ]
+  },
+  {
+   "topic": "allergy",
+   "keywords": [
+    "allergy",
+    "allergic",
+    "nut free",
+    "gluten"
+   ]
+  }
+ ],
+ "order_link": "https://sunrisebakery.example/order"
+}

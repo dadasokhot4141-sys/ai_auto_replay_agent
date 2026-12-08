@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% block content %}
+<h1>Try a message</h1>
+<p class="muted">Send a pretend customer message through the same path as a real webhook: queue → CRM → AI intent check → FAQ/product search → reply writer → approval policy. {{ ai.detail }}.</p>
+<form method="post" action="/api/simulate" class="card"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="grid2">
+  <label>Channel<select name="platform"><option value="whatsapp">WhatsApp</option><option value="instagram">Instagram</option><option value="messenger">Messenger</option></select></label>
+  <label>Kind<select name="kind"><option value="dm">DM</option><option value="comment">Comment (Instagram)</option></select></label>
+  <label>Customer name<input name="name" value="Priya"></label>
+  <label>Customer id<input name="sender_id" value="15551234567"></label>
+  <label>Came from an ad?<select name="source"><option value="organic">No</option><option value="ad">Yes</option></select></label>
+  </div>
+  <label>Message<textarea name="text" required>What are your opening hours?</textarea></label>
+  <button>Send message</button>
+</form>
+<div class="card"><h3>Try these</h3><ul class="muted">
+<li>What are your opening hours? → FAQ reply</li><li>price? (Instagram comment) → short public reply</li>
+<li>How much is the chocolate cake? → price reply + order link, lead becomes Interested</li>
+<li>I want to order a chocolate cake for Friday → hot lead alert + order link</li>
+<li>I want a refund, my order arrived broken → handoff + needs human</li>
+<li>Hi! → friendly greeting (chit-chat)</li><li>Do you sponsor football teams? → unknown, handed to you</li></ul>
+<p class="muted">Each draft shows its <b>workflow path</b> (A to Q), using the letters of the message-flow diagram.</p></div>
+{% endblock %}

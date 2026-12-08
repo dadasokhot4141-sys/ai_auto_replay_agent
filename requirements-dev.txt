@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=8
+freezegun>=1.5
+respx>=0.21

@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block content %}
+<h1>Tokens &amp; channels</h1>
+<p class="muted">Paste each token in the empty box below its name. Values are encrypted in the database and override <code>.env</code>. Leave a box empty to keep the current value.</p>
+<div class="card"><h3>Webhook for Meta</h3>
+  <p>Callback URL: <code>{{ webhook_url }}</code></p>
+  <p>Subscribe: Page <code>messages, messaging_postbacks</code> · Instagram <code>messages, comments</code> · WhatsApp <code>messages</code></p>
+  <p class="muted">AI: <code>LLM_PROVIDER={{ cfg.LLM_PROVIDER }}</code> → {{ ai.detail }} · Sending: <code>MOCK_SEND={{ cfg.MOCK_SEND }}</code> (set these in .env)</p>
+</div>
+<form method="post" class="card tokens"><input type="hidden" name="csrf" value="{{ csrf }}">
+  {% for r in rows %}
+  <div class="token">
+    <label for="{{ r.key }}"><b>{{ r.label }}</b> {% if r.set %}<span class="tag ok">set {{ r.shown }}</span>{% else %}<span class="tag">empty</span>{% endif %}</label>
+    <small class="muted">{{ r.hint }} · <code>{{ r.key }}</code></small>
+    <input id="{{ r.key }}" name="{{ r.key }}" type="{{ 'password' if r.secret else 'text' }}" value="" autocomplete="off" placeholder="">
+    {% if r.set %}<label class="check"><input type="checkbox" name="clear_{{ r.key }}"> clear saved value</label>{% endif %}
+  </div>
+  {% endfor %}
+  <button>Save tokens</button>
+</form>
+{% endblock %}

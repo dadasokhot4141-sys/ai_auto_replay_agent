@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% block content %}
+<h1>{{ "Hot leads" if f.badge == "hot" else "Conversations" }}</h1>
+<form class="filters" method="get">
+  <select name="stage"><option value="">All stages</option>{% for s in stages %}<option {{ 'selected' if f.stage==s }}>{{ s }}</option>{% endfor %}</select>
+  <select name="channel"><option value="">All channels</option>{% for c in ["whatsapp","instagram","messenger","manual"] %}<option value="{{ c }}" {{ 'selected' if f.channel==c }}>{{ c|icon }}</option>{% endfor %}</select>
+  <select name="badge"><option value="">Any badge</option><option value="hot" {{ 'selected' if f.badge=='hot' }}>Wants to buy</option><option value="human" {{ 'selected' if f.badge=='human' }}>Needs human</option><option value="due" {{ 'selected' if f.badge=='due' }}>Follow-up due</option><option value="t-hot" {{ 'selected' if f.badge=='t-hot' }}>Score: hot</option><option value="t-warm" {{ 'selected' if f.badge=='t-warm' }}>Score: warm</option><option value="t-cold" {{ 'selected' if f.badge=='t-cold' }}>Score: cold</option></select>
+  <input name="q" value="{{ f.q }}" placeholder="Search name or message"><button>Filter</button>
+</form>
+<table class="list">
+  <tr><th>Customer</th><th>Channel</th><th>Last message</th><th>Interested in</th><th>Score</th><th>Stage</th><th></th></tr>
+  {% for r in rows %}
+  <tr onclick="location='/leads/{{ r.lead.id }}'">
+    <td><b>{{ r.lead.name or r.lead.sender_external_id }}</b>{% if r.lead.source=='ad' %} <span class="tag">from ad</span>{% endif %}</td>
+    <td>{{ r.lead.platform|icon }}</td>
+    <td class="muted">{{ (r.last.text if r.last else "")[:80] }}</td>
+    <td>{{ r.lead.interest }}</td>
+    <td><span class="temp {{ r.lead.temperature }}">{{ r.lead.temperature }} {{ r.lead.score }}</span></td>
+    <td><span class="tag">{{ r.lead.stage }}</span></td>
+    <td>{% if r.lead.buying_signal and r.lead.stage not in ["Won","Lost"] %}<span class="badge hot">wants to buy</span>{% endif %}{% if r.lead.needs_human %}<span class="badge red">needs human</span>{% endif %}{% if r.due %}<span class="badge amber">follow-up due</span>{% endif %}</td>
+  </tr>
+  {% else %}<tr><td colspan="7" class="muted">No leads yet. Try the <a href="/simulator">simulator</a>.</td></tr>{% endfor %}
+</table>
+<details class="card"><summary>Add a lead by hand</summary>
+<form method="post" action="/leads/new"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Name<input name="name" required></label>
+  <label>Enquiry<textarea name="enquiry" required></textarea></label><button>Save lead</button></form>
+</details>
+<form method="post" action="/follow-ups/run"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">Draft follow-ups now</button></form>
+{% endblock %}
