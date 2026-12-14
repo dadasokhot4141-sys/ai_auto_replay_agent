@@ -43,6 +43,8 @@ QUIET = ("whatsapp", "dm", "wa-919800000004", "Arjun", "How much is the chocolat
 
 
 def seed(reset: bool = False, use_ai: bool = False) -> dict:
+    if settings.APP_ENV.lower() == "production":
+        raise SystemExit("Refusing to seed demo data (and the demo login) with APP_ENV=production.")
     if not settings.MOCK_SEND:
         raise SystemExit("Refusing to seed demo data with MOCK_SEND=false. Use a test database.")
     from . import models  # noqa: F401

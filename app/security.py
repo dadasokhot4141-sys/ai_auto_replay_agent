@@ -26,6 +26,8 @@ def verify_password(password: str, stored: str) -> bool:
 
 
 def _fernet() -> Fernet:
+    # Production requires FERNET_KEY (checked at start-up). Locally, a key derived from
+    # SECRET_KEY keeps the one-command demo working without extra set-up.
     key = settings.FERNET_KEY or base64.urlsafe_b64encode(
         hashlib.sha256(settings.SECRET_KEY.encode()).digest()).decode()
     return Fernet(key.encode())

@@ -1,19 +1,24 @@
-# CLAUDE.md: Kabir AI customer agent (end-to-end guide)
+# CLAUDE.md: Dada AI customer agent (end-to-end guide)
 
 > **Living document.** Any session (human or Claude) that changes the design, code, config
 > or status **must update this file in the same change** (see section 12).
 > This file replaces the earlier reply-only guide and the AI Business Team guide for this app.
 
 - **Owner:** Awanna
-- **Last updated:** 2026-12-08
-- **Current phase:** End-to-end customer agent prototype following the message-flow diagram
-  (`customer-agent-e2e-prototype.zip`: queue + worker, AI intent check, sales score, approval
-  modes, WhatsApp template fallback, website onboarding, workflow trace, Ollama auto-detect;
-  71 tests). Next: Awanna runs it with local Ollama, real business data, then connect Meta.
+- **Last updated:** 2026-12-10
+- **Current phase:** Production-ready single-business build (`dada-production.zip`):
+  PostgreSQL + Alembic migrations, separate worker container, production config checks,
+  owner setup via one-time code or CLI, team logins, login lockout + rate limits, security
+  headers, HTTPS via Caddy, /ready health, JSON logs with request ids, backups, SQLite import,
+  Claude via the official SDK; 107 tests (SQLite and Postgres) + Docker stack run end to end.
+  Next: Awanna rents the server (DEPLOY.md), imports the BrihatLabs/MockNowAI setup, connects
+  Meta, then App Review. Configured business: BrihatLabs / MockNowAI.
 
 ## 1. What this is
 
-A self-hosted AI **customer reply agent** (default name Kabir, renameable) for small
+A self-hosted AI **customer reply agent** (default name Dada, renameable; local UI naming:
+sidebar Workflow=/review, Brand=/profile, Planner=/inbox, Analytics=/reports, plus
+Account & team=/account) for small
 businesses. Feature target: the customer/sales teammate in all-in-one SMB apps such as
 Interakt SOLO (instant brand-voice replies on WhatsApp and Instagram, follow-ups with
 interested leads, help closing sales, owner approval). Own names, UI and branding; no
@@ -82,12 +87,17 @@ needs_human, last message is ours, no pending draft, `follow_up_count` < 3, and
 
 ## 4. Stack
 
-Python 3.11+, FastAPI, SQLAlchemy 2 on SQLite (Postgres via `DATABASE_URL`), Jinja2
+Python 3.11+, FastAPI, SQLAlchemy 2 on PostgreSQL in production (psycopg 3; `postgres://` URLs
+are normalized) and SQLite locally, Alembic migrations (`migrations/`), Jinja2
 server-rendered pages, APScheduler, httpx. Queue: database table `job` + worker thread (no
 Redis needed). LLM: Ollama `llama3.1:8b` (+ optional `nomic-embed-text`), or Claude / OpenAI
-by `LLM_PROVIDER`; `auto` (default) probes `OLLAMA_URL/api/tags` every 60 s and uses Ollama
-only when the model is pulled (`llm.ollama_status`). Docker Compose (app + ollama). pytest + respx.
-Password hashing: stdlib PBKDF2.
+by `LLM_PROVIDER`; `auto` (default, local only) probes `OLLAMA_URL/api/tags` every 60 s and
+uses Ollama only when the model is pulled (`llm.ollama_status`). Claude goes through the
+official `anthropic` SDK (no temperature: current models reject it; effort "low",
+`max_tokens` ≥ 4000 because thinking counts; `fallbacks: "default"` refusal fallback on
+sonnet-5-5/opus-5-5/fable-5; refusal or any error → None → templates). Production: Docker
+Compose = caddy (HTTPS) + web + worker + postgres:16 (+ `ollama` profile, GPU only).
+pytest + respx. Password hashing: stdlib PBKDF2 (310k).
 
 ## 5. Data model
 
@@ -100,8 +110,14 @@ llm_enabled, **approval_mode, whatsapp_template, whatsapp_template_lang, onboard
 source, interest, buying_signal, order_value, **score, temperature, score_reasons_json,
 last_intent**), `message` (+ **intent**), `draft` (+ **intent, trace_json**), `chat_message`
 (owner|customer|system), `audit_log`, **`job`** (kind, dedupe_key unique, payload_json, status
-queued|running|done|dead, attempts, max_attempts, run_after, last_error, result_json). Tables
-via `create_all` + `db.add_missing_columns` (adds new columns to an older SQLite/Postgres DB).
+queued|running|done|dead, attempts, max_attempts, run_after, last_error, result_json).
+Schema owned by Alembic: `0001_initial` (baseline = the 2026-12-08 schema), `0002_indexes`
+(job status+run_after, message.lead_id, draft.lead_id, draft.status). `db.init_db()` →
+`db.migrate()` everywhere except APP_ENV=test (create_all). A DB from an older version (app
+tables, no `alembic_version`) gets create_all + `add_missing_columns`, is stamped 0001, then
+upgraded. Postgres migrations hold advisory lock 727274. New schema change = edit models, then
+`DATABASE_URL=... alembic revision --autogenerate -m "..."`, review, commit. Setting keys also
+hold `worker_heartbeat`.
 
 ## 6. Draft pipeline
 
@@ -113,19 +129,40 @@ fallback. Channel limits: WhatsApp 600, Messenger 600, IG DM 500, IG comment 200
 
 ## 7. Configuration
 
+Production: `.env.production.example` → `scripts/setup-env.sh DOMAIN` fills SECRET_KEY,
+FERNET_KEY, POSTGRES_PASSWORD, SETUP_TOKEN, META_VERIFY_TOKEN. `config.production_problems()`
+blocks start (web and worker) when APP_ENV=production and: SECRET_KEY default/short (<32),
+FERNET_KEY missing/invalid, DATABASE_URL sqlite, PUBLIC_BASE_URL not https, LLM_PROVIDER=auto.
+Compose sets APP_ENV=production and DATABASE_URL; web gets QUEUE_WORKER=false,
+RUN_SCHEDULER=false (worker container runs both).
+
 All in `.env.example` with tokens blank; tokens can also be pasted on `/settings` (DB value
 wins). Token list: `config.TOKEN_FIELDS`. Other vars: `APP_ENV`, `SECRET_KEY`,
 `FERNET_KEY`, `DATABASE_URL`, `TIMEZONE`, `PUBLIC_BASE_URL`, `MOCK_SEND` (default true),
 `GRAPH_API_VERSION`, `LLM_PROVIDER` (auto|ollama|claude|openai|none), `OLLAMA_URL` (default
 `http://localhost:11434`; docker compose overrides to `http://ollama:11434`), `OLLAMA_MODEL`,
 `OLLAMA_EMBED_MODEL`, `QUEUE_WORKER`, `QUEUE_POLL_SECONDS`, `ANTHROPIC_MODEL`, `OPENAI_MODEL`,
-`FAQ_MATCH_THRESHOLD`, `OWNER_ALERT_EMAIL`, `SMTP_URL`.
+`FAQ_MATCH_THRESHOLD`, `OWNER_ALERT_EMAIL`, `SMTP_URL`, **`RUN_SCHEDULER`,
+`QUEUE_STALE_MINUTES` (10), `LOG_LEVEL`, `SETUP_TOKEN`, `ALLOWED_HOSTS`,
+`RATE_LIMIT_ENABLED`, `RATE_LIMIT_LOGIN_PER_MINUTE` (10), `RATE_LIMIT_WEBHOOK_PER_MINUTE`
+(600), `RATE_LIMIT_API_PER_MINUTE` (120), `MAX_BODY_BYTES` (2 MB), `WORKER_HEARTBEAT_MAX_AGE`
+(120 s)**; compose/server only: `DOMAIN`, `POSTGRES_PASSWORD`, `WEB_CONCURRENCY`, `TZ`.
 
 ## 8. Layout
 
 ```
-app/main.py        app factory, sessions, JSON logs, scheduler start
-app/web.py         all routes (dashboard, review, send-safe, API, webhook, simulator)
+app/main.py        app factory: config check, sessions, guard middleware (request id, body
+                   limit, rate limits, security headers/HSTS, request log, 500 catch-all),
+                   HTML/JSON error handlers, lifespan (migrate, optional worker/scheduler)
+app/logs.py        JSON log formatter with request id
+app/ratelimit.py   in-memory sliding-window limiter + LoginGuard (5 fails/15 min per email)
+app/worker.py      production worker process: queue + scheduler, SIGTERM, --check heartbeat
+app/manage.py      CLI: create-owner, reset-password, list-users, migrate, check,
+                   import-sqlite PATH [--all] (profile/faq/setting; --all adds history;
+                   never users or token:* settings; replaces an empty profile only)
+app/web.py         all routes (dashboard, review, send-safe, API, webhook, simulator,
+                   /ready, /account password + team logins); setup_mode open|token|closed;
+                   sessions bound to password hash tail (password change logs others out)
 app/config.py      settings + TOKEN_FIELDS
 app/security.py    password hash, Fernet, get_token/set_token
 app/models.py db.py audit.py profile.py rules.py
@@ -144,16 +181,25 @@ app/demo.py        demo seeder via the queue (demo@example.com / demo12345, 8 co
 run-demo.sh / run-demo.bat  one-command launcher: MOCK_SEND, LLM_PROVIDER=auto
                    (arg `ai` forces Ollama, `noai` templates), OLLAMA_URL localhost
 app/templates/ app/static/style.css app/sample_profile.json
-tests/             71 tests (test_workflow.py covers the diagram end to end)
+tests/             107 tests (test_workflow.py covers the diagram end to end;
+                   test_production.py the hardening); TEST_DATABASE_URL runs them on Postgres
+migrations/ alembic.ini   Alembic env + versions
+Dockerfile docker/entrypoint.sh (web: migrate + uvicorn --proxy-headers; worker) docker/Caddyfile
+docker-compose.yml production stack; requirements.lock pinned versions used by the image
+scripts/           setup-env.sh, backup.sh (pg_dump, keep 14), restore.sh
+DEPLOY.md          plain-English deployment guide (DigitalOcean Bangalore 2 GB default)
+templates: account.html, error.html added; setup.html has token/closed modes
 templates: onboarding.html, queue.html added; _draft.html shows intent + workflow path
 ```
 
 ## 9. Commands
 
 `./run-demo.sh [ai|noai]` (or `run-demo.bat [ai|noai]`) · `python -m app.demo [--reset] [--ai]` ·
-`python -m app.demo --check-ai` · `python -m app.jobqueue` (standalone worker) ·
-`uvicorn app.main:app --reload` · `pytest -q` · `docker compose up -d` ·
-`docker compose run --rm ollama-pull` · simulator at `/simulator` or `POST /api/simulate`.
+`python -m app.demo --check-ai` · `python -m app.worker [--check]` (standalone worker) ·
+`python -m app.manage …` · `uvicorn app.main:app --reload` · `pytest -q` ·
+`TEST_DATABASE_URL=postgresql://… pytest -q` · server: `bash scripts/setup-env.sh DOMAIN`,
+`docker compose up -d --build`, `docker compose exec web python -m app.manage create-owner`,
+`bash scripts/backup.sh` · simulator at `/simulator` or `POST /api/simulate`.
 
 ## 10. Status
 
@@ -177,7 +223,9 @@ templates: onboarding.html, queue.html added; _draft.html shows intent + workflo
 | Workflow trace per draft, analytics (intents, scores, queue, AI share) | ✅ 2026-12-08 |
 | Ollama auto-detect in run-demo; follow-ups via LLM | ✅ 2026-12-08 (live run against a stand-in Ollama API; not yet against Awanna's real Ollama) |
 | Tests | ✅ 71 passed 2026-12-08; live-server run: demo seed → login → 11 pages 200 → simulator with AI → signed webhook processed by worker thread → bad signature 403 → send-safe sent 11 → go-live auto_safe auto-sent an FAQ reply |
-| Live Meta, App Review, hosting | ⬜ |
+| Production hardening: Postgres + Alembic, worker container, config checks, owner setup, team logins, lockout/rate limits, headers, HTTPS (Caddy), /ready, JSON logs, backups, SQLite import | ✅ 2026-12-10 (107 tests on SQLite and Postgres; Docker stack run: setup code → owner → pages 200 → signed webhook drafted by worker → bad signature 403 → lockout → 429 → backup/restore → CLI owner + import of an old-version demo DB → worker restart) |
+| Claude via official SDK (no temperature, refusal fallback) | ✅ 2026-12-10 (mocked; not yet called with a real key) |
+| Hosting rented, live Meta, App Review | ⬜ |
 | Mobile app with push, Redis, pgvector | ⬜ |
 
 ## 11. Decisions and gaps
@@ -198,9 +246,20 @@ templates: onboarding.html, queue.html added; _draft.html shows intent + workflo
   set `buying_signal`; only buy intent does.
 - 2026-12-08: Holding replies count as safe in auto modes; refund/complaint replies never auto.
 - 2026-12-08: Demo seeds with templates for speed; live messages use Ollama when running.
+- 2026-12-10: Production target = one VPS with docker compose (DigitalOcean Bangalore 2 GB by
+  default; Hetzner alternative) rather than Render/Railway (separate paid worker + DB).
+- 2026-12-10: Hosted LLM on the server (Claude `claude-sonnet-5-5` default; Haiku 5.5 is the
+  owner's cheaper option); Ollama only with a GPU (`--profile ollama`). Local run-demo keeps Ollama.
+- 2026-12-10: Schema via Alembic; old local DBs auto-stamped. Web runs migrations; worker waits.
+- 2026-12-10: Owner account in production only with SETUP_TOKEN or `manage create-owner`;
+  no demo login on servers (seeder refuses APP_ENV=production). Passwords ≥ 10 chars.
+- 2026-12-10: Rate limits are in-memory per process (fine for one server); move to Redis/proxy
+  if several web servers are ever used.
+- 2026-12-10: import-sqlite never copies logins or encrypted tokens (local key differs).
+- 2026-12-10: Public `/media` mount removed (nothing wrote to it; avoided unauthenticated files).
 - Gaps: phone calls and voice notes, in-chat payments, IG private replies to comments,
-  WhatsApp catalog/template picker, webhook rate limiting, Alembic migrations,
-  `HUMAN_AGENT` tag, multi-business.
+  WhatsApp catalog/template picker, `HUMAN_AGENT` tag, multi-business, roles (all logins
+  are equal), off-server backup upload, error tracking service (Sentry), 2FA.
 
 ## 12. Keeping this file updated
 

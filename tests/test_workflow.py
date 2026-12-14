@@ -292,9 +292,12 @@ def test_old_database_gets_new_columns(tmp_path):
     old = dbmod.engine
     try:
         dbmod.configure(url)
-        dbmod.init_db()
+        dbmod.migrate()  # what production start-up runs (init_db outside tests)
         cols = {c["name"] for c in inspect(dbmod.engine).get_columns("lead")}
         assert {"score", "temperature", "last_intent", "buying_signal"} <= cols
+        with dbmod.engine.connect() as c:
+            assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002_indexes"
+        assert inspect(dbmod.engine).has_table("job")
     finally:
         dbmod.engine = old
         dbmod.SessionLocal.configure(bind=old)

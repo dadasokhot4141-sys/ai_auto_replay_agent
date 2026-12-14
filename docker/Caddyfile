@@ -1,0 +1,13 @@
+# Caddy gets and renews the free HTTPS certificate for your domain automatically.
+# DOMAIN comes from .env (for example dada.yourbusiness.com).
+{$DOMAIN} {
+	encode gzip
+	request_body {
+		max_size 5MB
+	}
+	reverse_proxy web:8000
+	log {
+		output stdout
+		format console
+	}
+}

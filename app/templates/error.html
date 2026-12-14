@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ status }} · Dada</title><link rel="stylesheet" href="/static/style.css"></head>
+<body><main class="narrow">
+  <h1>{{ "Sorry, something went wrong" if status >= 500 else "That did not work" }}</h1>
+  <div class="card"><p>{{ message }}</p>
+  <p><a href="/">← Back to the dashboard</a></p>
+  {% if rid %}<p class="muted"><small>Reference: {{ rid }} (give this to whoever looks at the logs)</small></p>{% endif %}
+  </div>
+</main></body></html>

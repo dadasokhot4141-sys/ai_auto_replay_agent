@@ -1,4 +1,5 @@
 """Dashboard, API and webhook routes."""
+import hmac
 import json
 import logging
 import uuid
@@ -17,15 +18,17 @@ from . import jobqueue, llm, onboarding, team_chat
 from .brain import INTENT_LABEL, NODES, step
 from .policy import MODES, mode as policy_mode
 from .audit import audit
-from .config import SECRET_FIELDS, TOKEN_FIELDS, settings
+from .config import SECRET_FIELDS, TOKEN_FIELDS, is_production, settings
 from .db import get_db
 from .followups import run_follow_ups
 from .inbound import InboundEvent, normalize, verify_signature
 from .models import FAQ, ChatMessage, Draft, Lead, Message, User, utcnow
 from .pipeline import ValidationFailed, make_draft
 from .profile import get_profile, load_sample, refresh_embedding, validate_profile
+from .sales import products_error
 from .reports import summary
 from .rules import apply_stage, channel_key, is_follow_up_due
+from .ratelimit import login_guard
 from .security import get_token, hash_password, mask, new_csrf, set_token, verify_password
 from .sender import SendBlocked, send_draft
 
@@ -53,7 +56,8 @@ class NotLoggedIn(Exception):
 def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     uid = request.session.get("uid")
     user = db.get(User, uid) if uid else None
-    if not user:
+    if not user or request.session.get("pw") != user.password_hash[-16:]:
+        request.session.pop("uid", None)  # removed login or changed password: log in again
         raise NotLoggedIn()
     return user
 
@@ -86,18 +90,51 @@ def go(request: Request, url: str, flash: str | None = None) -> RedirectResponse
     return RedirectResponse(url, status_code=303)
 
 
+MIN_PASSWORD = 10
+_DUMMY_HASH = hash_password("timing-equaliser")
+
+
 # ---------------- health + webhook ----------------
 @router.get("/health")
 def health():
+    """Liveness: the web process answers. Does not touch the database."""
     return {"ok": True, "time": utcnow().isoformat()}
+
+
+@router.get("/ready")
+def ready(request: Request, db: Session = Depends(get_db)):
+    """Readiness: database reachable and a queue worker alive. 503 otherwise."""
+    from sqlalchemy import text
+    checks: dict = {}
+    try:
+        db.execute(text("SELECT 1"))
+        checks["database"] = "ok"
+    except Exception as e:  # noqa: BLE001
+        checks["database"] = f"error: {type(e).__name__}"
+    if checks["database"] == "ok":
+        in_web = getattr(request.app.state, "worker", None)
+        if in_web is not None:
+            checks["worker"] = "ok (inside web)" if in_web.alive() else "stopped"
+        elif settings.APP_ENV == "test":
+            checks["worker"] = "skipped (test)"
+        else:
+            age = jobqueue.heartbeat_age(db)
+            checks["worker"] = ("ok" if age is not None and age <= settings.WORKER_HEARTBEAT_MAX_AGE
+                                else f"no heartbeat for {int(age)}s" if age is not None else "never started")
+        checks["queue"] = {k: v for k, v in jobqueue.stats(db).items() if k in ("queued", "dead")}
+    ok = checks["database"] == "ok" and str(checks.get("worker", "")).startswith(("ok", "skipped"))
+    return JSONResponse({"ok": ok, "checks": checks, "time": utcnow().isoformat()},
+                        status_code=200 if ok else 503)
 
 
 @router.get("/webhook")
 def webhook_verify(request: Request, db: Session = Depends(get_db)):
     q = request.query_params
     token = get_token(db, "META_VERIFY_TOKEN")
-    if q.get("hub.mode") == "subscribe" and token and q.get("hub.verify_token") == token:
+    given = q.get("hub.verify_token") or ""
+    if q.get("hub.mode") == "subscribe" and token and hmac.compare_digest(given.encode(), token.encode()):
         return PlainTextResponse(q.get("hub.challenge", ""))
+    log.warning("webhook verification refused (wrong or missing verify token)")
     raise HTTPException(403)
 
 
@@ -107,9 +144,19 @@ async def webhook_receive(request: Request, db: Session = Depends(get_db)):
     format into one event type, dedupe, enqueue, and answer Meta at once. The queue worker
     does the rest (jobqueue.py)."""
     raw = await request.body()
-    if not verify_signature(raw, request.headers.get("X-Hub-Signature-256"), get_token(db, "META_APP_SECRET")):
+    if len(raw) > settings.MAX_BODY_BYTES:
+        raise HTTPException(413)
+    secret = get_token(db, "META_APP_SECRET")
+    if not verify_signature(raw, request.headers.get("X-Hub-Signature-256"), secret):
+        log.warning("webhook rejected: %s", "bad or missing X-Hub-Signature-256" if secret
+                    else "META_APP_SECRET is not set, so no webhook can be trusted")
         raise HTTPException(403)
-    payload = json.loads(raw or b"{}")
+    try:
+        payload = json.loads(raw or b"{}")
+    except ValueError:
+        raise HTTPException(400, "Body is not JSON.")
+    if not isinstance(payload, dict):
+        raise HTTPException(400, "Body is not a JSON object.")
     own = {x for x in (get_token(db, "META_PAGE_ID"), get_token(db, "INSTAGRAM_BUSINESS_ACCOUNT_ID")) if x}
     events = normalize(payload, own)
     queued = sum(1 for ev in events if jobqueue.enqueue_event(db, ev) is not None)
@@ -117,24 +164,55 @@ async def webhook_receive(request: Request, db: Session = Depends(get_db)):
 
 
 # ---------------- auth ----------------
+def setup_mode() -> str:
+    """open (local use) | token (production with SETUP_TOKEN) | closed (production without it)."""
+    if not is_production():
+        return "open"
+    return "token" if settings.SETUP_TOKEN else "closed"
+
+
+def password_problem(password: str, email: str = "") -> str | None:
+    if len(password) < MIN_PASSWORD:
+        return f"Password must be at least {MIN_PASSWORD} characters."
+    if email and password.lower() == email.lower():
+        return "Password must not be your email address."
+    return None
+
+
+def start_session(request: Request, user: User) -> None:
+    csrf = request.session.get("csrf")
+    request.session.clear()  # new session on login (no session fixation)
+    request.session["uid"] = user.id
+    request.session["pw"] = user.password_hash[-16:]
+    request.session["csrf"] = csrf or new_csrf()
+
+
 @router.get("/setup")
 def setup_page(request: Request, db: Session = Depends(get_db)):
     if db.query(User).count():
         return go(request, "/login")
-    return render(request, "setup.html", db)
+    return render(request, "setup.html", db, mode=setup_mode(), min_password=MIN_PASSWORD)
 
 
 @router.post("/setup", dependencies=[Depends(check_csrf)])
 def setup_submit(request: Request, email: str = Form(...), password: str = Form(...),
-                 db: Session = Depends(get_db)):
+                 setup_token: str = Form(""), db: Session = Depends(get_db)):
     if db.query(User).count():
         return go(request, "/login")
-    if len(password) < 8:
-        return go(request, "/setup", "Password must be at least 8 characters.")
-    u = User(email=email.strip().lower(), password_hash=hash_password(password))
+    mode = setup_mode()
+    if mode == "closed":
+        return go(request, "/setup", "Create the owner account with the command in the deployment guide.")
+    if mode == "token" and not hmac.compare_digest(setup_token.strip().encode(), settings.SETUP_TOKEN.encode()):
+        log.warning("setup refused: wrong setup token")
+        return go(request, "/setup", "Wrong setup code. It is SETUP_TOKEN in your .env file.")
+    email = email.strip().lower()
+    if problem := password_problem(password, email):
+        return go(request, "/setup", problem)
+    u = User(email=email, password_hash=hash_password(password))
     db.add(u)
+    audit(db, email, "create", "user", None, via="setup page")
     db.commit()
-    request.session["uid"] = u.id
+    start_session(request, u)
     return go(request, "/profile", "Welcome! Tell your AI team about your business.")
 
 
@@ -148,10 +226,18 @@ def login_page(request: Request, db: Session = Depends(get_db)):
 @router.post("/login", dependencies=[Depends(check_csrf)])
 def login_submit(request: Request, email: str = Form(...), password: str = Form(...),
                  db: Session = Depends(get_db)):
-    u = db.scalar(select(User).where(User.email == email.strip().lower()))
-    if not u or not verify_password(password, u.password_hash):
+    email = email.strip().lower()
+    if login_guard.locked(email):
+        log.warning("login blocked: too many wrong passwords", extra={"ip": request.client.host if request.client else "-"})
+        return go(request, "/login", "Too many wrong passwords. Wait 15 minutes, then try again.")
+    u = db.scalar(select(User).where(User.email == email))
+    ok = verify_password(password, u.password_hash if u else _DUMMY_HASH) and u is not None
+    if not ok:
+        login_guard.failed(email)
+        log.warning("login failed", extra={"ip": request.client.host if request.client else "-"})
         return go(request, "/login", "Wrong email or password.")
-    request.session["uid"] = u.id
+    login_guard.succeeded(email)
+    start_session(request, u)
     return go(request, "/")
 
 
@@ -385,7 +471,10 @@ def follow_ups_run(request: Request, db: Session = Depends(get_db), user: User =
 @router.get("/profile")
 def profile_page(request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
     p = get_profile(db)
-    return render(request, "profile.html", db, errors=validate_profile(p),
+    errors = validate_profile(p)
+    if err := products_error(p.products_json or []):
+        errors["products"] = err  # shown here only; replies keep working and ignore bad entries
+    return render(request, "profile.html", db, errors=errors,
                   hours_text=json.dumps(p.hours_json or {}, indent=1),
                   products_text=json.dumps(p.products_json or [], indent=1, ensure_ascii=False),
                   topics_text=json.dumps(p.sensitive_topics_json or [], indent=1, ensure_ascii=False))
@@ -402,10 +491,12 @@ async def profile_save(request: Request, db: Session = Depends(get_db), user: Us
         ZoneInfo(str(f.get("timezone") or "UTC"))
     except Exception as e:  # noqa: BLE001
         return go(request, "/profile", f"Could not save: {e}")
+    if err := products_error(products):
+        return go(request, "/profile", f"Could not save: {err}")
     for k in ("name", "description", "website", "instagram_handle", "tone", "audience", "timezone",
               "outside_hours_message", "customer_agent_name", "order_link"):
         setattr(p, k, str(f.get(k) or "").strip())
-    p.customer_agent_name = p.customer_agent_name or "Kabir"
+    p.customer_agent_name = p.customer_agent_name or "Dada"
     p.hours_json, p.products_json, p.sensitive_topics_json = hours, products, topics
     p.approval_mode = str(f.get("approval_mode") or "review_all")
     if p.approval_mode not in MODES:
@@ -510,6 +601,56 @@ async def settings_save(request: Request, db: Session = Depends(get_db), user: U
     audit(db, user.email, "settings", "tokens", None, keys=changed)
     db.commit()
     return go(request, "/settings", f"Saved {len(changed)} value(s)." if changed else "Nothing changed.")
+
+
+# ---------------- account: password + team logins ----------------
+@router.get("/account")
+def account_page(request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    users = db.scalars(select(User).order_by(User.id)).all()
+    return render(request, "account.html", db, me=user, users=users, min_password=MIN_PASSWORD)
+
+
+@router.post("/account/password", dependencies=[Depends(check_csrf)])
+def account_password(request: Request, current: str = Form(...), new: str = Form(...), confirm: str = Form(...),
+                     db: Session = Depends(get_db), user: User = Depends(current_user)):
+    if not verify_password(current, user.password_hash):
+        return go(request, "/account", "Your current password is not right.")
+    if new != confirm:
+        return go(request, "/account", "The two new passwords are different.")
+    if problem := password_problem(new, user.email):
+        return go(request, "/account", problem)
+    user.password_hash = hash_password(new)
+    audit(db, user.email, "password", "user", user.id)
+    db.commit()
+    request.session["pw"] = user.password_hash[-16:]  # stay logged in here; other devices log out
+    return go(request, "/account", "Password changed.")
+
+
+@router.post("/account/users", dependencies=[Depends(check_csrf)])
+def account_add_user(request: Request, email: str = Form(...), password: str = Form(...),
+                     db: Session = Depends(get_db), user: User = Depends(current_user)):
+    email = email.strip().lower()
+    if db.scalar(select(User).where(User.email == email)):
+        return go(request, "/account", "That email already has a login.")
+    if problem := password_problem(password, email):
+        return go(request, "/account", problem)
+    db.add(User(email=email, password_hash=hash_password(password)))
+    audit(db, user.email, "create", "user", None, email=email)
+    db.commit()
+    return go(request, "/account", f"Login created for {email}. Give them the password privately.")
+
+
+@router.post("/account/users/{user_id}/delete", dependencies=[Depends(check_csrf)])
+def account_delete_user(request: Request, user_id: int, db: Session = Depends(get_db),
+                        user: User = Depends(current_user)):
+    if user_id == user.id:
+        return go(request, "/account", "You cannot remove your own login.")
+    other = db.get(User, user_id)
+    if other:
+        audit(db, user.email, "delete", "user", user_id, email=other.email)
+        db.delete(other)
+        db.commit()
+    return go(request, "/account", "Login removed.")
 
 
 # ---------------- simulator ----------------

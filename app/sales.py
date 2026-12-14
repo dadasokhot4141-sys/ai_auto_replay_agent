@@ -29,12 +29,34 @@ def _words(s: str) -> set[str]:
     return {w for w in re.findall(r"[a-z]+", s.lower()) if len(w) > 2 and w not in STOP}
 
 
+def clean_products(raw) -> list[dict]:
+    """The saved product list, keeping only entries shaped like {"name": ..., "price": ...}.
+    Anything else (a JSON object such as {"faqs": [...]} pasted into the Products box, plain
+    strings, nulls) is ignored, so one bad entry cannot crash every reply."""
+    if isinstance(raw, dict):
+        raw = raw.get("products") if isinstance(raw.get("products"), list) else []
+    if not isinstance(raw, list):
+        return []
+    return [p for p in raw if isinstance(p, dict) and str(p.get("name") or "").strip()]
+
+
+def products_error(raw) -> str | None:
+    """Why a value can't be saved as the product list, or None if it can."""
+    if not isinstance(raw, list):
+        return ('Products must be a list in square brackets, like [{"name": "Chocolate cake 1kg", '
+                '"price": 900}]. FAQs go in the FAQ section, not here. Use [] for no products.')
+    bad = [i + 1 for i, p in enumerate(raw) if not (isinstance(p, dict) and str(p.get("name") or "").strip())]
+    if bad:
+        return f'Product {bad[0]} needs a "name", like {{"name": "Chocolate cake 1kg", "price": 900}}.'
+    return None
+
+
 def match_products(text: str, products: list[dict], min_hit: float = 0.5) -> list[dict]:
     """Products whose name words appear in the message, best first. 'chocolate cake' matches
     'Chocolate cake 1kg'; 'cake' alone matches every cake."""
     words = _words(text)
     scored = []
-    for p in products or []:
+    for p in clean_products(products):
         name = str(p.get("name") or "")
         nw = _words(name)
         if not nw:

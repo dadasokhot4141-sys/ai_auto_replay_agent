@@ -1,5 +1,11 @@
-"""Settings read from .env. Every token is left blank on purpose: paste yours in
-.env or on the dashboard's Settings > Tokens page (stored encrypted)."""
+"""Settings read from environment variables (or .env). Every token is left blank on purpose:
+paste yours in .env or on the dashboard's Channels & tokens page (stored encrypted).
+
+With APP_ENV=production the app refuses to start until the required secrets are set
+(see `production_problems`)."""
+import base64
+import binascii
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -39,13 +45,58 @@ class Settings(BaseSettings):
     # Behaviour
     FAQ_MATCH_THRESHOLD: float = 0.55
     QUEUE_WORKER: bool = True  # run the message-queue worker thread inside the web process
+    RUN_SCHEDULER: bool = True  # run follow-up / alert jobs inside the web process
     QUEUE_POLL_SECONDS: float = 0.5
+    QUEUE_STALE_MINUTES: int = 10  # a job "running" longer than this is put back in the queue
+
+    # Production / operations
+    LOG_LEVEL: str = "INFO"
+    SETUP_TOKEN: str = ""  # production: needed on /setup to create the first owner account
+    ALLOWED_HOSTS: str = ""  # comma-separated host names; empty = any
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_LOGIN_PER_MINUTE: int = 10
+    RATE_LIMIT_WEBHOOK_PER_MINUTE: int = 600
+    RATE_LIMIT_API_PER_MINUTE: int = 120
+    MAX_BODY_BYTES: int = 2_000_000
+    WORKER_HEARTBEAT_MAX_AGE: int = 120  # seconds; /ready fails when the worker is silent longer
     MOCK_SEND: bool = True  # True = never call Meta, log sends instead
     OWNER_ALERT_EMAIL: str = ""
     SMTP_URL: str = ""
 
 
 settings = Settings()
+
+DEFAULT_SECRET_PREFIX = "change-me"
+
+
+def is_production() -> bool:
+    return settings.APP_ENV.lower() == "production"
+
+
+def _valid_fernet(key: str) -> bool:
+    try:
+        return len(base64.urlsafe_b64decode(key.encode())) == 32
+    except (binascii.Error, ValueError):
+        return False
+
+
+def production_problems(s: Settings | None = None) -> list[str]:
+    """Settings that make a production start unsafe. Empty list = OK."""
+    s = s or settings
+    problems = []
+    if not s.SECRET_KEY or s.SECRET_KEY.startswith(DEFAULT_SECRET_PREFIX) or len(s.SECRET_KEY) < 32:
+        problems.append("SECRET_KEY must be a random value of at least 32 characters "
+                        "(scripts/setup-env.sh makes one).")
+    if not s.FERNET_KEY or not _valid_fernet(s.FERNET_KEY):
+        problems.append("FERNET_KEY must be set to a Fernet key (scripts/setup-env.sh makes one). "
+                        "It encrypts your Meta and AI tokens in the database.")
+    if s.DATABASE_URL.startswith("sqlite"):
+        problems.append("DATABASE_URL must point at PostgreSQL in production, not SQLite.")
+    if s.PUBLIC_BASE_URL and not s.PUBLIC_BASE_URL.startswith("https://"):
+        problems.append("PUBLIC_BASE_URL must start with https:// (Meta only calls https webhooks).")
+    if s.LLM_PROVIDER.lower() == "auto":
+        problems.append("LLM_PROVIDER must be chosen explicitly in production: claude, openai, ollama or none.")
+    return problems
 
 # Tokens the owner can paste on the Settings > Tokens page. Value from the page wins over .env.
 TOKEN_FIELDS: list[tuple[str, str, str]] = [

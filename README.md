@@ -1,12 +1,16 @@
-# Kabir: AI customer agent (end-to-end prototype)
+# Dada: AI customer agent
 
-A self-hosted AI reply agent for small businesses. Kabir (rename it on the setup page)
+> **Going live?** Read **[DEPLOY.md](DEPLOY.md)**: one small server, `docker compose up -d`,
+> HTTPS, PostgreSQL, a separate worker, daily backups. The one-command demo below stays the way
+> to try things on your own computer.
+
+A self-hosted AI reply agent for small businesses. Dada (rename it on the Brand page)
 answers every WhatsApp message, Instagram DM and comment, and Messenger message in your
 brand voice, follows up with interested customers, and nudges them toward an order.
 **You stay in control:** every reply waits for your approval unless you switch on
 auto-send for safe FAQ answers.
 
-| What Kabir does | How |
+| What Dada does | How |
 |---|---|
 | Replies instantly, 24/7 | Every message gets a draft in seconds, grounded only in your FAQs and product list. Outside hours it can also send your "we're closed" note once a day. |
 | Sounds like your brand | Learns your name, description, tone, products and prices from your website link; you check and save. |
@@ -36,11 +40,25 @@ Customer (WhatsApp / Instagram / Messenger)
 
 Every draft shows its **workflow path** (the letters above) with the reason for each step.
 
-Plus **Onboarding** (connect channels → paste your website → review what Kabir learned →
-go live), a **Message queue** page, **Ask Kabir** chat ("today's sales", "hot leads", "who needs me?", "run follow-ups"),
+Plus **Onboarding** (connect channels → paste your website → review what Dada learned →
+go live), a **Message queue** page, **Ask Dada** chat ("today's sales", "hot leads", "who needs me?", "run follow-ups"),
 reports (pipeline, sales won, order value, conversion, first-reply time, unanswered
 questions), a message simulator, and a **Channels & tokens** page where every token has
 an empty box under it.
+
+## Local vs. server
+
+| | Your computer (`run-demo.bat`) | Server (`docker compose`, see DEPLOY.md) |
+|---|---|---|
+| Database | SQLite file `data/app.db` | PostgreSQL, migrations applied on start |
+| Worker | thread inside the app | separate `worker` container + heartbeat |
+| Login | demo@example.com / demo12345 (demo data) | your own owner account; no demo login |
+| AI | Ollama `llama3.1:8b` if running | Claude (or OpenAI); Ollama only on a GPU server |
+| HTTPS | no | automatic (Caddy + Let's Encrypt) |
+| Secrets | defaults are fine | required; the app refuses to start without them |
+
+Admin commands (both): `python -m app.manage create-owner | reset-password EMAIL | list-users |
+check | migrate | import-sqlite PATH [--all]`.
 
 ## Fastest: clickable prototype (one command)
 
@@ -84,13 +102,10 @@ website") → **Try a message** → **Approve replies**.
 No AI running? Everything still works: replies are built from your FAQ and product text.
 `LLM_PROVIDER=auto` (default) uses Ollama when it runs; or set `ollama`, `claude`, `openai`, `none`.
 
-### With Docker (app + local AI)
+### With Docker
 
-```bash
-cp .env.example .env
-docker compose up -d
-docker compose run --rm ollama-pull     # first time only: llama3.1:8b + nomic-embed-text
-```
+`docker-compose.yml` is the production stack (HTTPS proxy, web, worker, PostgreSQL). Follow
+[DEPLOY.md](DEPLOY.md); it needs a domain name. For local testing keep using `run-demo.bat`.
 
 ## Where the tokens go
 
@@ -142,7 +157,9 @@ Meta: `cloudflared tunnel --url http://localhost:8000`.
 ## Tests
 
 ```bash
-pytest -q        # 71 tests: gateway, queue, intent check, scoring, policy, 24h rule, onboarding, follow-ups, end-to-end
+pytest -q        # 107 tests: gateway, queue, intent check, scoring, policy, 24h rule, onboarding,
+                 # follow-ups, end-to-end, production hardening, migrations, admin commands
+TEST_DATABASE_URL=postgresql://user:pass@localhost/dada_test pytest -q   # same suite on PostgreSQL
 ```
 
 ## Not included (yet)
@@ -151,4 +168,4 @@ pytest -q        # 71 tests: gateway, queue, intent check, scoring, policy, 24h 
 - Payments inside the chat (the order link goes to your own shop or payment page)
 - Instagram private replies to comments, WhatsApp catalog messages
 - Mobile app with push alerts (the dashboard works in a phone browser), multi-business accounts
-- Redis or pgvector (the queue and FAQ search run on the database; Postgres works via `DATABASE_URL`)
+- Redis or pgvector (the queue and FAQ search run on the database, which is fine for one business)

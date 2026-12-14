@@ -1,24 +1,95 @@
+# Production stack for one server: HTTPS proxy, web app, background worker, PostgreSQL.
+#   docker compose up -d --build          start / update everything
+#   docker compose ps                     see what is running and healthy
+#   docker compose logs -f web worker     watch the logs
+# Optional, only on a server with an NVIDIA GPU:
+#   docker compose --profile ollama up -d   (and set LLM_PROVIDER=ollama in .env)
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }   # logs never fill the disk
+
+x-app: &app
+  build: .
+  image: dada-reply-agent:latest
+  env_file: .env
+  environment:
+    APP_ENV: production
+    DATABASE_URL: postgresql://dada:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/dada
+    TZ: ${TIMEZONE:-Asia/Kolkata}
+  restart: unless-stopped
+  logging: *logging
+
 services:
-  app:
-    build: .
-    env_file: .env
+  db:
+    image: postgres:16-alpine
     environment:
-      - OLLAMA_URL=http://ollama:11434
-      - LLM_PROVIDER=ollama
-    ports: ["8000:8000"]
-    volumes: ["./data:/app/data"]
-    depends_on: [ollama]
+      POSTGRES_DB: dada
+      POSTGRES_USER: dada
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dada -d dada"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
     restart: unless-stopped
+    logging: *logging
+
+  web:
+    <<: *app
+    command: ["web"]
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql://dada:${POSTGRES_PASSWORD}@db:5432/dada
+      TZ: ${TIMEZONE:-Asia/Kolkata}
+      QUEUE_WORKER: "false"     # the worker service does this
+      RUN_SCHEDULER: "false"    # the worker service does this
+    volumes: ["./import:/app/import:ro"]
+    depends_on:
+      db: { condition: service_healthy }
+    expose: ["8000"]            # reachable only through Caddy, never directly from the internet
+
+  worker:
+    <<: *app
+    command: ["worker"]
+    depends_on:
+      web: { condition: service_healthy }   # web runs the database migrations first
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.worker", "--check"]
+      interval: 60s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+
+  caddy:
+    image: caddy:2-alpine
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web: { condition: service_healthy }
+    restart: unless-stopped
+    logging: *logging
+
+  # Local AI. Needs a GPU server (a normal cheap VPS is far too slow for llama3.1:8b).
   ollama:
     image: ollama/ollama:latest
-    volumes: ["ollama:/root/.ollama"]
+    profiles: ["ollama"]
+    volumes: [ollama:/root/.ollama]
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
     restart: unless-stopped
-  # One-off: pulls the models the first time. `docker compose run --rm ollama-pull`
-  ollama-pull:
-    image: ollama/ollama:latest
-    profiles: ["setup"]
-    environment: [OLLAMA_HOST=ollama:11434]
-    entrypoint: ["sh", "-c", "ollama pull llama3.1:8b && ollama pull nomic-embed-text"]
-    depends_on: [ollama]
+    logging: *logging
+
 volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
   ollama:

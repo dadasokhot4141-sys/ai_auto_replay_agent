@@ -8,7 +8,7 @@ from app.profile import get_profile
 
 
 def lead(db, name="Priya Shah", platform="whatsapp"):
-    l = Lead(business_id=1, platform=platform, sender_external_id="x" + name, name=name)
+    l = Lead(business_id=get_profile(db).id, platform=platform, sender_external_id="x" + name, name=name)
     db.add(l)
     db.flush()
     return l

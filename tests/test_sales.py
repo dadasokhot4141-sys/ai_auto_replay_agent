@@ -147,3 +147,14 @@ def test_learn_brand_without_llm(db):
     p = get_profile(db)
     learn_brand(db, p, "https://rose.example", client=c)
     assert p.name == "Rose Tailors" and p.description == "Custom tailoring in Pune." and "kurtas" in p.brand_notes
+
+
+def test_bad_product_list_is_ignored_not_fatal():
+    """FAQ JSON pasted into the Products box used to crash every reply job."""
+    from app.sales import clean_products, products_error
+    pasted = {"faqs": [{"question": "Who is it for?", "answer": "Students."}]}
+    assert clean_products(pasted) == []
+    assert match_products("What are your opening hours?", pasted) == []
+    assert match_products("cake", ["cake", None, {"name": "Chocolate cake 1kg"}]) == [{"name": "Chocolate cake 1kg"}]
+    assert products_error(pasted) and products_error([{"price": 5}])
+    assert products_error([]) is None and products_error([{"name": "Cake", "price": 900}]) is None

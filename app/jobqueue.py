@@ -129,24 +129,75 @@ def stats(db: Session) -> dict:
             "avg_seconds": round(sum(secs) / len(secs), 2) if secs else None}
 
 
+def recover_stale(db: Session, minutes: int | None = None) -> int:
+    """Jobs left "running" by a crashed or restarted worker go back to the queue. Only jobs
+    older than QUEUE_STALE_MINUTES, so a second worker's live jobs are never touched."""
+    from .config import settings
+    cutoff = utcnow() - timedelta(minutes=settings.QUEUE_STALE_MINUTES if minutes is None else minutes)
+    res = db.execute(update(Job).where(Job.status == "running", Job.started_at <= cutoff)
+                     .values(status="queued", run_after=utcnow()))
+    db.commit()
+    if res.rowcount:
+        log.warning("put %s stale running job(s) back in the queue", res.rowcount)
+    return res.rowcount or 0
+
+
+HEARTBEAT_KEY = "worker_heartbeat"
+
+
+def beat(db: Session) -> None:
+    from .models import Setting
+    row = db.get(Setting, HEARTBEAT_KEY) or Setting(key=HEARTBEAT_KEY)
+    row.value = utcnow().isoformat()
+    db.merge(row)
+    db.commit()
+
+
+def heartbeat_age(db: Session) -> float | None:
+    """Seconds since a worker last reported, or None when no worker ever ran."""
+    from datetime import datetime
+    from .models import Setting
+    row = db.get(Setting, HEARTBEAT_KEY)
+    if not row or not row.value:
+        return None
+    try:
+        return (utcnow() - datetime.fromisoformat(row.value)).total_seconds()
+    except ValueError:
+        return None
+
+
 class Worker:
-    """Background thread that keeps draining the queue."""
+    """Background thread that keeps draining the queue and reports a heartbeat."""
+
+    HEARTBEAT_SECONDS = 30
 
     def __init__(self, poll: float = 0.5):
         self.poll = poll
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, name="queue-worker", daemon=True)
+        self._last_beat = 0.0
 
     def start(self):
         from .db import SessionLocal
         db = SessionLocal()
-        try:  # jobs left "running" by a crash go back to the queue
-            db.execute(update(Job).where(Job.status == "running").values(status="queued"))
-            db.commit()
+        try:
+            recover_stale(db)
+            beat(db)
         finally:
             db.close()
         self._thread.start()
         return self
+
+    def alive(self) -> bool:
+        return self._thread.is_alive()
+
+    def _housekeeping(self, db: Session) -> None:
+        import time
+        now = time.monotonic()
+        if now - self._last_beat >= self.HEARTBEAT_SECONDS:
+            self._last_beat = now
+            beat(db)
+            recover_stale(db)
 
     def stop(self):
         self._stop.set()
@@ -157,6 +208,7 @@ class Worker:
         while not self._stop.is_set():
             db = SessionLocal()
             try:
+                self._housekeeping(db)
                 worked = run_one(db) is not None
             except Exception:  # noqa: BLE001
                 log.exception("worker loop error")
@@ -167,13 +219,6 @@ class Worker:
                 self._stop.wait(self.poll)
 
 
-if __name__ == "__main__":  # run a standalone worker: python -m app.jobqueue
-    from .config import settings
-    from .db import init_db
-    init_db()
-    w = Worker(settings.QUEUE_POLL_SECONDS).start()
-    log.info("queue worker running")
-    try:
-        w._thread.join()
-    except KeyboardInterrupt:
-        w.stop()
+if __name__ == "__main__":  # kept for older docs; the production worker is `python -m app.worker`
+    from .worker import main
+    main()

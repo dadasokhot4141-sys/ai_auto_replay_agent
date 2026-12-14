@@ -11,7 +11,7 @@ from .models import Draft, Lead, Message
 from .policy import decide as policy_decide
 from .notify import alert_owner
 from .profile import get_profile, validate_profile
-from .sales import closing_line, detect_intent, follow_up_text, match_products, product_sources
+from .sales import clean_products, closing_line, detect_intent, follow_up_text, match_products, product_sources
 from .rules import CHANNEL_LIMITS, detect_sensitive, first_name, topics_covered, trim
 
 HOLDING_TEXT = "Thanks for your message! A team member will get back to you shortly."
@@ -113,7 +113,7 @@ def make_draft(db: Session, lead: Lead, task: str, brief: str, channel: str,
     sens = detect_sensitive(brief, topics)
     matched = match_faqs(brief, profile.faqs)
     faqs = [f for f, _ in matched]
-    products = match_products(brief, profile.products_json or [])
+    products = match_products(brief, clean_products(profile.products_json))
     note = f"{INTENT_LABEL[intent]} ({info['source']}, confidence {info['confidence']})"
     if intent == "unknown" and (faqs or products):
         intent = "question"
@@ -152,7 +152,7 @@ def make_draft(db: Session, lead: Lead, task: str, brief: str, channel: str,
         step(trace, "F", f"{len(faqs)} FAQ match(es)" + (f", product {products[0].get('name')}" if products else ""))
     if products:
         # Prefer the product list for prices, unless a price FAQ is about this same product.
-        others = [p for p in profile.products_json or [] if p not in products]
+        others = [p for p in clean_products(profile.products_json) if p not in products]
 
         def about_product(f):
             return bool(match_products(f"{f.question} {f.answer}", products[:1], min_hit=1.0))
@@ -255,7 +255,7 @@ def _follow_up(db, lead, brief, channel, limit, topics, reply_to, trace) -> list
     base = trim(follow_up_text(first_name(lead.name), topic, lead.follow_up_count, profile.order_link), limit)
     text, gen_by = base, "rule"
     if profile.llm_enabled:
-        prods = match_products(lead.interest, profile.products_json or []) if lead.interest else []
+        prods = match_products(lead.interest, clean_products(profile.products_json)) if lead.interest else []
         facts = "\n".join(f.answer for f in product_sources(prods))
         sources_text = f"DRAFT: {base}\n{facts}" + (f"\nORDER LINK: {profile.order_link}" if profile.order_link else "")
         out = llm.generate(

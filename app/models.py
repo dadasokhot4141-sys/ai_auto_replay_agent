@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import (JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text,
+from sqlalchemy import (JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text,
                         UniqueConstraint)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -34,7 +34,7 @@ class BusinessProfile(Base):
     products_json: Mapped[list] = mapped_column(JSON, default=list)
     sensitive_topics_json: Mapped[list] = mapped_column(JSON, default=list)
     outside_hours_message: Mapped[str] = mapped_column(Text, default="")
-    customer_agent_name: Mapped[str] = mapped_column(String(50), default="Kabir")
+    customer_agent_name: Mapped[str] = mapped_column(String(50), default="Dada")
     order_link: Mapped[str] = mapped_column(String(500), default="")  # shared when a customer is ready to buy
     auto_send_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     auto_follow_up_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -106,7 +106,7 @@ class Lead(Base):
 class Message(Base):
     __tablename__ = "message"
     id: Mapped[int] = mapped_column(primary_key=True)
-    lead_id: Mapped[int] = mapped_column(ForeignKey("lead.id"))
+    lead_id: Mapped[int] = mapped_column(ForeignKey("lead.id"), index=True)
     direction: Mapped[str] = mapped_column(String(3))  # in|out
     platform: Mapped[str] = mapped_column(String(20))
     platform_message_id: Mapped[str | None] = mapped_column(String(200), unique=True, nullable=True)
@@ -122,13 +122,13 @@ class Message(Base):
 class Draft(Base):
     __tablename__ = "draft"
     id: Mapped[int] = mapped_column(primary_key=True)
-    lead_id: Mapped[int] = mapped_column(ForeignKey("lead.id"))
+    lead_id: Mapped[int] = mapped_column(ForeignKey("lead.id"), index=True)
     type: Mapped[str] = mapped_column(String(20))  # customer_reply|follow_up|handoff
     brief: Mapped[str] = mapped_column(Text, default="")
     channel: Mapped[str] = mapped_column(String(30))
     text: Mapped[str] = mapped_column(Text, default="")
     sources_json: Mapped[list] = mapped_column(JSON, default=list)
-    status: Mapped[str] = mapped_column(String(20), default="Pending")
+    status: Mapped[str] = mapped_column(String(20), default="Pending", index=True)
     auto_eligible: Mapped[bool] = mapped_column(Boolean, default=False)
     generated_by: Mapped[str] = mapped_column(String(20), default="template")  # llm|template|rule
     reply_to_message_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -168,6 +168,7 @@ class Job(Base):
     """Message queue. The webhook only verifies, normalizes and enqueues; a worker thread
     processes jobs with retries (see jobqueue.py). Works on SQLite and Postgres."""
     __tablename__ = "job"
+    __table_args__ = (Index("ix_job_status_run_after", "status", "run_after"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[str] = mapped_column(String(30))  # inbound
     dedupe_key: Mapped[str | None] = mapped_column(String(200), unique=True, nullable=True)

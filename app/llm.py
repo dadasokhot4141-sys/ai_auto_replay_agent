@@ -79,16 +79,7 @@ def generate(system: str, user: str, db: Session | None = None, max_tokens: int 
             r.raise_for_status()
             text = r.json().get("message", {}).get("content", "")
         elif provider_ == "claude":
-            key = get_token(db, "ANTHROPIC_API_KEY")
-            if not key:
-                return None
-            r = httpx.post("https://api.anthropic.com/v1/messages", timeout=TIMEOUT,
-                           headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
-                           json={"model": settings.ANTHROPIC_MODEL, "max_tokens": max_tokens,
-                                 "temperature": temperature, "system": system,
-                                 "messages": [{"role": "user", "content": user}]})
-            r.raise_for_status()
-            text = "".join(b.get("text", "") for b in r.json().get("content", []))
+            text = _claude(system, user, db, max_tokens)
         elif provider_ == "openai":
             key = get_token(db, "OPENAI_API_KEY")
             if not key:
@@ -108,6 +99,47 @@ def generate(system: str, user: str, db: Session | None = None, max_tokens: int 
         return None
     text = (text or "").strip()
     return text or None
+
+
+# Models that accept the server-side refusal fallback (falls back to another Claude model
+# instead of returning nothing when a safety classifier declines).
+_FALLBACK_MODELS = ("claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5")
+
+
+def _claude(system: str, user: str, db: Session | None, max_tokens: int) -> str | None:
+    """Claude through the official SDK. Current models take no temperature; adaptive thinking
+    stays on at effort "low" (short customer replies), and thinking tokens count toward
+    max_tokens, so the cap is raised; channel limits trim the reply afterwards anyway."""
+    import anthropic
+    key = get_token(db, "ANTHROPIC_API_KEY")
+    if not key:
+        return None
+    client = anthropic.Anthropic(api_key=key, timeout=TIMEOUT, max_retries=2)
+    kw = dict(model=settings.ANTHROPIC_MODEL, max_tokens=max(max_tokens * 4, 4000), system=system,
+              messages=[{"role": "user", "content": user}], output_config={"effort": "low"})
+    try:
+        if settings.ANTHROPIC_MODEL.startswith(_FALLBACK_MODELS):
+            resp = client.beta.messages.create(**kw, betas=["server-side-fallback-2026-07-01"],
+                                               fallbacks="default")
+        else:
+            resp = client.messages.create(**kw)
+    except anthropic.AuthenticationError:
+        log.error("Claude API key was refused; check ANTHROPIC_API_KEY")
+        return None
+    except anthropic.RateLimitError:
+        log.warning("Claude rate limit reached after retries; using templates for now")
+        return None
+    except anthropic.APIStatusError as e:
+        log.warning("Claude API error %s (request %s): %s", e.status_code,
+                    getattr(e, "request_id", "?"), e.message)
+        return None
+    except anthropic.APIConnectionError as e:
+        log.warning("Claude API not reachable: %s", e)
+        return None
+    if resp.stop_reason == "refusal":
+        log.info("Claude declined this request; using templates")
+        return None
+    return "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
 
 
 def embed(text: str) -> list[float] | None:

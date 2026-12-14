@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% block content %}
+<h1>Account &amp; team logins</h1>
+<form method="post" action="/account/password" class="card">
+  <h3>Change your password</h3>
+  <p class="muted">Logged in as <b>{{ me.email }}</b>. Changing it logs you out on every other device.</p>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Current password<input name="current" type="password" required autocomplete="current-password"></label>
+  <label>New password ({{ min_password }}+ characters)<input name="new" type="password" minlength="{{ min_password }}" required autocomplete="new-password"></label>
+  <label>New password again<input name="confirm" type="password" minlength="{{ min_password }}" required autocomplete="new-password"></label>
+  <button>Change password</button>
+</form>
+<div class="card">
+  <h3>Who can log in</h3>
+  <table>
+    <tr><th>Email</th><th>Since</th><th></th></tr>
+    {% for u in users %}
+    <tr><td>{{ u.email }}{% if u.id == me.id %} <span class="tag">you</span>{% endif %}</td><td>{{ local(u.created_at) }}</td>
+      <td>{% if u.id != me.id %}<form method="post" action="/account/users/{{ u.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger small">Remove</button></form>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+<form method="post" action="/account/users" class="card">
+  <h3>Add a team member</h3>
+  <p class="muted">They get the same access as you. Share the password privately and ask them to change it.</p>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Email<input name="email" type="email" required autocomplete="off"></label>
+  <label>Starting password ({{ min_password }}+ characters)<input name="password" type="password" minlength="{{ min_password }}" required autocomplete="new-password"></label>
+  <button>Create login</button>
+</form>
+{% endblock %}

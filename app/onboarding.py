@@ -21,6 +21,7 @@ from . import llm
 from .audit import audit
 from .models import FAQ, BusinessProfile, utcnow
 from .profile import refresh_embedding
+from .sales import clean_products
 
 USEFUL = re.compile(r"(faq|question|help|about|menu|shop|store|product|collection|catalog|price|pricing|"
                     r"deliver|shipping|return|refund|policy|contact|order|service)", re.I)
@@ -238,7 +239,7 @@ def apply(db: Session, profile: BusinessProfile, form: dict) -> dict:
             refresh_embedding(faq)
             profile.faqs.append(faq)
             changed["faqs"] += 1
-    products = list(profile.products_json or [])
+    products = clean_products(profile.products_json)
     names = {str(p.get("name", "")).lower() for p in products}
     for i, p in enumerate(prop.get("products", [])):
         if form.get(f"product_{i}") and p["name"].lower() not in names:
